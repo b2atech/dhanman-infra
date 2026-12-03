@@ -76,6 +76,12 @@
     state: link
   notify: reload nginx
 
+# Validates the complete generated configuration (nginx.conf plus every enabled vhost) before any
+# reload. Handlers run at the end of the play, so a failure here stops the play before nginx is reloaded.
+- name: Validate complete nginx configuration
+  command: /usr/sbin/nginx -t
+  changed_when: false
+
 - name: Enable and start nginx
   systemd:
     name: nginx
