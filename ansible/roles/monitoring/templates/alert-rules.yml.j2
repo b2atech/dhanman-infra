@@ -207,3 +207,51 @@ groups:
           env: "{{ env }}"
         annotations:
           summary: "PostgreSQL backup is >50% smaller than 7-day average — may be corrupted"
+
+  # Database errors returned to the application, from dhanman_db_errors_total{sqlstate,routine} (plan O8).
+  # sqlstate 22xxx/23xxx are mistakes a person can fix (bad value, duplicate); the rest are system faults.
+  - name: dhanman_database_errors
+    rules:
+      - alert: DatabaseSystemErrors
+        expr: |
+          sum by (instance, sqlstate, routine) (increase(dhanman_db_errors_total{sqlstate!~"22.*|23.*"}[10m])) > 5
+        for: 5m
+        labels:
+          severity: high
+          env: "{{ env }}"
+        annotations:
+          summary: "Database errors {{ '{{' }} $labels.sqlstate {{ '}}' }} in {{ '{{' }} $labels.routine {{ '}}' }} on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "More than 5 non-user database errors in 10 minutes. Search the service log by SqlState and Routine (each line carries the trace id)."
+
+      - alert: DatabaseDeadlockOrSerializationFailures
+        expr: |
+          sum by (instance) (increase(dhanman_db_errors_total{sqlstate=~"40001|40P01"}[10m])) > 3
+        for: 5m
+        labels:
+          severity: warning
+          env: "{{ env }}"
+        annotations:
+          summary: "Deadlocks or serialization failures on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "Transactions are colliding (40001/40P01). Users are asked to retry; look for a hot row or a long transaction."
+
+      - alert: DatabaseConnectionErrors
+        expr: |
+          sum by (instance) (increase(dhanman_db_errors_total{sqlstate=~"53.*|08.*|57P0.*"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+          env: "{{ env }}"
+        annotations:
+          summary: "Database unavailable or out of connections for {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "SQLSTATE 53xxx/08xxx/57P0x: too many connections, resources exhausted or connection failure."
+
+      - alert: DatabaseDuplicateSpike
+        expr: |
+          sum by (instance) (increase(dhanman_db_errors_total{sqlstate="23505"}[15m])) > 30
+        for: 10m
+        labels:
+          severity: warning
+          env: "{{ env }}"
+        annotations:
+          summary: "Unusual number of duplicate-record errors on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "More than 30 unique violations in 15 minutes. Often a retrying client or a form reusing ids (see the organization-creation reliability plan)."
